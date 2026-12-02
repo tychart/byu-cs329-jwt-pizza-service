@@ -110,6 +110,29 @@ orderRouter.get(
 	}),
 );
 
+// Chaos injection endpoint for chaos testing
+let enableChaos = false;
+orderRouter.put(
+	"/chaos/:state",
+	authRouter.authenticateToken,
+	asyncHandler(async (req, res) => {
+		// Only the admin user can enable chaos testing
+		if (req.user.isRole(Role.Admin)) {
+			enableChaos = req.params.state === "true";
+		}
+
+		res.json({ chaos: enableChaos });
+	}),
+);
+
+// Installing middleware for the chaos to happen
+orderRouter.post("/", (req, res, next) => {
+	if (enableChaos && Math.random() < 0.5) {
+		throw new StatusCodeError("Chaos monkey", 500);
+	}
+	next();
+});
+
 // createOrder
 orderRouter.post(
 	"/",
