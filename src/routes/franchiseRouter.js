@@ -122,7 +122,20 @@ franchiseRouter.post(
 // deleteFranchise
 franchiseRouter.delete(
 	"/:franchiseId",
+	authRouter.authenticateToken,
 	asyncHandler(async (req, res) => {
+		// Consistent with createStore/deleteStore: admins may delete any
+		// franchise; franchisees may only delete their own.
+		if (!req.user.isRole(Role.Admin)) {
+			const franchise = await DB.getFranchise({ id: Number(req.params.franchiseId) });
+			if (
+				!franchise ||
+				!franchise.admins.some((admin) => admin.id === req.user.id)
+			) {
+				throw new StatusCodeError("unable to delete a franchise", 403);
+			}
+		}
+
 		const franchiseId = Number(req.params.franchiseId);
 		await DB.deleteFranchise(franchiseId);
 		res.json({ message: "franchise deleted" });

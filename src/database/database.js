@@ -154,20 +154,26 @@ class DB {
 	async updateUser(userId, name, email, password) {
 		const connection = await this.getConnection();
 		try {
+			const sets = [];
 			const params = [];
 			if (password) {
 				const hashedPassword = await bcrypt.hash(password, 10);
-				params.push(`password='${hashedPassword}'`);
+				sets.push("password=?");
+				params.push(hashedPassword);
 			}
 			if (email) {
-				params.push(`email='${email}'`);
+				sets.push("email=?");
+				params.push(email);
 			}
 			if (name) {
-				params.push(`name='${name}'`);
+				sets.push("name=?");
+				params.push(name);
 			}
-			if (params.length > 0) {
-				const query = `UPDATE user SET ${params.join(", ")} WHERE id=${userId}`;
-				await this.query(connection, query).catch(throwIfDuplicateEmail);
+			if (sets.length > 0) {
+				const query = `UPDATE user SET ${sets.join(", ")} WHERE id=?`;
+				await this.query(connection, query, [...params, userId]).catch(
+					throwIfDuplicateEmail,
+				);
 			}
 			return this.getUser(email, password);
 		} finally {
@@ -386,14 +392,20 @@ class DB {
 	async getFranchises(authUser, page = 0, limit = 10, nameFilter = "*") {
 		const connection = await this.getConnection();
 
-		const offset = page * limit;
-		nameFilter = nameFilter.replace(/\*/g, "%");
+		// Query-string values arrive as strings; coerce so the math is numeric,
+		// matching getUsers. LIMIT/OFFSET cannot be parameterized in MySQL, so
+		// these stay interpolated but are guaranteed numbers.
+		const pageLimit = Number(limit);
+		// Franchises paginate 0-based (matching the docs example), while users
+		// paginate 1-based, so franchises use page*limit rather than getOffset.
+		const offset = Number(page) * pageLimit;
+		const name = nameFilter.replace(/\*/g, "%");
 
 		try {
 			let franchises = await this.query(
 				connection,
-				`SELECT id, name FROM franchise WHERE name LIKE ? LIMIT ${limit + 1} OFFSET ${offset}`,
-				[nameFilter],
+				`SELECT id, name FROM franchise WHERE name LIKE ? LIMIT ${pageLimit + 1} OFFSET ${offset}`,
+				[name],
 			);
 
 			const more = franchises.length > limit;
@@ -431,9 +443,13 @@ class DB {
 			}
 
 			franchiseIds = franchiseIds.map((v) => v.objectId);
+			// mysql2 cannot bind an array of values, so build one placeholder
+			// per id and pass the ids as parameters instead of interpolating.
+			const placeholders = franchiseIds.map(() => "?").join(", ");
 			const franchises = await this.query(
 				connection,
-				`SELECT id, name FROM franchise WHERE id in (${franchiseIds.join(",")})`,
+				`SELECT id, name FROM franchise WHERE id IN (${placeholders})`,
+				franchiseIds,
 			);
 			for (const franchise of franchises) {
 				await this.getFranchise(franchise);
@@ -493,7 +509,8 @@ class DB {
 	}
 
 	getOffset(currentPage = 1, listPerPage) {
-		return (currentPage - 1) * [listPerPage];
+		// Coerce to numbers: multiplying by an array literal was a latent bug.
+		return (Number(currentPage) - 1) * Number(listPerPage);
 	}
 
 	getTokenSignature(token) {
