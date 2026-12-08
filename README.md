@@ -142,6 +142,12 @@ module.exports = {
       password: 'my_user_password',
       database: 'pizza',
       connectTimeout: 120000,
+      // MySQL 8 authenticates with caching_sha2_password and asks for its RSA
+      // key on the first login. mysql2 3.26 refuses that over a plaintext link
+      // unless allowed, failing with PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED. Loopback
+      // has no network path to intercept, so allow it here; use `ssl` or a
+      // pinned `serverPublicKey` for any remote database.
+      allowPublicKeyRetrieval: true,
     },
     listPerPage: 10,
   },
