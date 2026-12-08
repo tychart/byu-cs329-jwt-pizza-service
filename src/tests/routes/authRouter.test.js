@@ -1,6 +1,7 @@
 const { execSync } = require("child_process");
 const request = require("supertest");
 const app = require("../../service");
+const { lockDurationFor } = require("../../routes/authRouter.js");
 
 // 1. Load environment variables from your .env file
 require("dotenv").config({ quiet: true });
@@ -129,4 +130,12 @@ test("login locks out repeated failed attempts", async () => {
 		.send({ email: throwaway.email, password: "b" });
 	expect(lockedRes.status).toBe(429);
 	expect(lockedRes.body).toMatchObject({ message: "locked out" });
+});
+
+test("lockout duration doubles past the threshold and caps at one hour", () => {
+	// 5 failures (threshold) -> 30s, then 60s, 120s, ... capped at 1h.
+	expect(lockDurationFor(5)).toBe(30_000);
+	expect(lockDurationFor(6)).toBe(60_000);
+	expect(lockDurationFor(7)).toBe(120_000);
+	expect(lockDurationFor(20)).toBe(60 * 60_000);
 });

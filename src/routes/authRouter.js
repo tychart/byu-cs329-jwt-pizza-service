@@ -101,36 +101,53 @@ authRouter.post(
 // ---------------------------------------------------------------------------
 // Login brute-force protection (Attack 4 hardening)
 //
-// In-memory failure counter keyed by email: after LOGIN_FAILURE_LIMIT failed
-// password checks within LOGIN_WINDOW_MS, the login endpoint returns 429
-// "locked out" instead of attempting login. A successful login deletes the
+// In-memory failure counter keyed by email. Past LOGIN_FAILURE_LIMIT failed
+// password checks, the lockout duration doubles per additional failure
+// (exponential backoff), capped at LOGIN_MAX_LOCK_MS. The endpoint returns
+// 429 "locked out" until the lockout expires; a successful login deletes the
 // entry, and entries older than the window are dropped.
 // ---------------------------------------------------------------------------
 const LOGIN_FAILURE_LIMIT = 5;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_BASE_LOCK_MS = 30 * 1000;
+const LOGIN_MAX_LOCK_MS = 60 * 60 * 1000;
 const loginFailures = new Map();
+
+// Lockout duration for a given failure count: 30s at the threshold, then
+// doubling per failure, capped at one hour.
+function lockDurationFor(failures) {
+	return Math.min(
+		LOGIN_BASE_LOCK_MS * 2 ** (failures - LOGIN_FAILURE_LIMIT),
+		LOGIN_MAX_LOCK_MS,
+	);
+}
 
 function isLockedOut(email) {
 	const entry = loginFailures.get(email);
 	if (!entry) {
 		return false;
 	}
+	// The streak (and its lockout) expires once the window has passed.
 	if (Date.now() - entry.windowStart > LOGIN_WINDOW_MS) {
-		// The window has passed: drop the stale streak.
 		loginFailures.delete(email);
 		return false;
 	}
-	return entry.count >= LOGIN_FAILURE_LIMIT;
+	return Date.now() < entry.lockedUntil;
 }
 
 function recordLoginFailure(email) {
 	const now = Date.now();
 	const entry = loginFailures.get(email);
 	if (!entry || now - entry.windowStart > LOGIN_WINDOW_MS) {
-		loginFailures.set(email, { count: 1, windowStart: now });
+		loginFailures.set(email, { count: 1, windowStart: now, lockedUntil: 0 });
 		return;
 	}
 	entry.count += 1;
+	if (entry.count >= LOGIN_FAILURE_LIMIT) {
+		// Past the threshold each further failure doubles the lockout, so a
+		// brute-forcer keeps getting pushed further out (capped at 1h).
+		entry.lockedUntil = now + lockDurationFor(entry.count);
+	}
 }
 
 // login
@@ -197,4 +214,4 @@ function readAuthToken(req) {
 	return null;
 }
 
-module.exports = { authRouter, setAuthUser, setAuth };
+module.exports = { authRouter, setAuthUser, setAuth, lockDurationFor };
