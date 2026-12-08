@@ -56,8 +56,12 @@ async function setAuthUser(req, res, next) {
 	if (token) {
 		try {
 			if (await DB.isLoggedIn(token)) {
-				// Check the database to make sure the token is valid.
-				req.user = jwt.verify(token, config.jwtSecret);
+				// Check the database to make sure the token is valid. Pin the
+				// algorithm (Attack 1) so a token cannot be re-signed with a
+				// different algorithm than the one the service issues.
+				req.user = jwt.verify(token, config.jwtSecret, {
+					algorithms: ["HS256"],
+				});
 				req.user.isRole = (role) =>
 					!!req.user.roles.find((r) => r.role === role);
 			}
@@ -194,7 +198,9 @@ authRouter.delete(
 );
 
 async function setAuth(user) {
-	const token = jwt.sign(user, config.jwtSecret);
+	// Tokens expire (Attack 1 hardening) so a stolen or leaked token stops
+	// working after an hour instead of living forever.
+	const token = jwt.sign(user, config.jwtSecret, { expiresIn: "1h" });
 	await DB.loginUser(user.id, token);
 	return token;
 }

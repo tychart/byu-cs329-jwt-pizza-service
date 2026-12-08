@@ -132,6 +132,19 @@ test("login locks out repeated failed attempts", async () => {
 	expect(lockedRes.body).toMatchObject({ message: "locked out" });
 });
 
+test("issued tokens expire after one hour and are signed with HS256", async () => {
+	// (Attack 1) Tokens must carry an expiry and the algorithm is pinned.
+	const res = await request(app).put("/api/auth").send(testUser);
+	expect(res.status).toBe(200);
+
+	const [header, payload] = res.body.token
+		.split(".")
+		.slice(0, 2)
+		.map((part) => JSON.parse(Buffer.from(part, "base64url").toString("utf8")));
+	expect(header.alg).toBe("HS256");
+	expect(payload.exp - payload.iat).toBe(60 * 60);
+});
+
 test("lockout duration doubles past the threshold and caps at one hour", () => {
 	// 5 failures (threshold) -> 30s, then 60s, 120s, ... capped at 1h.
 	expect(lockDurationFor(5)).toBe(30_000);

@@ -88,6 +88,11 @@ rate limiting, so brute force is unrestricted.
 
 ## Step 3 — Preventive hardening for Attack 1 (JWT spoofing, already safe)
 
+**Status: done.** `setAuth` now signs with `expiresIn: "1h"` and `setAuthUser`
+verifies with `algorithms: ["HS256"]`. Regression test asserts the issued
+header algorithm and a 3600s `exp - iat`. Secrets hygiene (the optional half of
+this step) is deliberately still open.
+
 `setAuthUser` correctly uses `jwt.verify`, so spoofing fails. Add these to
 keep it that way:
 
