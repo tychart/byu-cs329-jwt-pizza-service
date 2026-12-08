@@ -133,9 +133,17 @@ function userSummary(user) {
 	return { id: user.id, email: user.email };
 }
 
+// A request id is accepted from an upstream proxy only when it looks sane:
+// echoing arbitrary client input into logs (and back into responses) would let
+// a caller inject newlines or flood the log stream.
+const REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
+
 function requestIdFor(req) {
-	// Trust an upstream proxy/provided id if one exists, otherwise mint one.
-	return req?.headers?.["x-request-id"] || randomUUID();
+	const provided = req?.headers?.["x-request-id"];
+	if (typeof provided === "string" && REQUEST_ID.test(provided)) {
+		return provided;
+	}
+	return randomUUID();
 }
 
 // Express middleware: establishes the AsyncLocalStorage context and records one
@@ -143,7 +151,13 @@ function requestIdFor(req) {
 // response bodies. Register before express.json()/routes so rejected requests
 // are logged too; req.body/req.user are read when the response finishes.
 function httpLogger(req, res, next) {
-	const store = { requestId: requestIdFor(req), user: undefined };
+	const requestId = requestIdFor(req);
+	// Expose the id so error responses can quote it and support can find the log
+	// entry even when the failure is deliberately opaque to the client.
+	req.id = requestId;
+	res.setHeader("X-Request-Id", requestId);
+
+	const store = { requestId, user: undefined };
 	return storage.run(store, () => {
 		const start = process.hrtime.bigint();
 		let responseBody;

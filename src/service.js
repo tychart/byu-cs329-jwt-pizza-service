@@ -1,6 +1,7 @@
 const express = require("express");
 const metrics = require("./metrics.js");
 const logger = require("./logger.js");
+const { errorHandler } = require("./errorHandler.js");
 const { authRouter, setAuthUser } = require("./routes/authRouter.js");
 const orderRouter = require("./routes/orderRouter.js");
 const franchiseRouter = require("./routes/franchiseRouter.js");
@@ -56,17 +57,13 @@ app.get("/", (req, res) => {
 app.use("*", (req, res) => {
 	res.status(404).json({
 		message: "unknown endpoint",
+		...(req.id ? { requestId: req.id } : {}),
 	});
 });
 
-// Default error handler for all exceptions and errors.
-app.use((err, req, res, next) => {
-	logger.exception(err, {
-		request: { method: req.method, path: req.path },
-	});
-	res
-		.status(err.statusCode ?? 500)
-		.json({ message: err.message, stack: err.stack });
-});
+// Default error handler for all exceptions and errors. It is the single place
+// that decides what a client learns about a failure: curated messages for
+// expected errors, a generic message for anything else, and never a stack trace.
+app.use(errorHandler);
 
 module.exports = app;

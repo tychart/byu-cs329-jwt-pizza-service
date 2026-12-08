@@ -124,7 +124,7 @@ test("PUT /api/order/menu – rejects a negative price", async () => {
 			image: "pizza9.png",
 			price: -1,
 		});
-	// The default error handler also returns a stack trace, so match on message.
+	// Failures are described by message only; the body carries no stack trace.
 	expect(res.status).toBe(400);
 	expect(res.body.message).toBe("price must be a non-negative number");
 });

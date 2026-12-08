@@ -272,6 +272,24 @@ test account is selected by setting the `source` variable to
 `jwt-pizza-service-dev`. Use `./scripts/generatePizzaTraffic.sh <host>` to
 produce traffic while validating the panels.
 
+## Error responses
+
+Every failure is shaped by `src/errorHandler.js`, which is the single place that
+decides what a client learns:
+
+| Failure | Status | Body |
+| --- | --- | --- |
+| `StatusCodeError` raised by our own checks | its own code | its message, e.g. `{"message":"unknown user"}` |
+| `express.json()` failure | 400 / 413 | `invalid JSON body`, `request body too large` |
+| anything else (database, bugs, dependencies) | 500 | `internal server error` |
+
+Stack traces, SQL text, and driver messages are logged, never returned. Each
+response carries an `X-Request-Id` header, and error bodies repeat it as
+`requestId`; the same value labels the structured log entry, so a user report
+can be traced without exposing internals. An upstream proxy may supply
+`X-Request-Id`, but values that do not match `[A-Za-z0-9._-]{8,128}` are
+replaced with a fresh UUID so client input never reaches the logs verbatim.
+
 ## Endpoints
 
 You can get the documentation for all endpoints by making the following request.

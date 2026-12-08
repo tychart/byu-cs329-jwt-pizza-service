@@ -26,6 +26,10 @@ function makeRequest(overrides = {}) {
 function makeResponse(statusCode = 200) {
 	const res = new EventEmitter();
 	res.statusCode = statusCode;
+	res.headers = {};
+	res.setHeader = (name, value) => {
+		res.headers[name.toLowerCase()] = value;
+	};
 	res.send = (body) => {
 		res.sentBody = body;
 		return res;
@@ -170,6 +174,8 @@ describe("httpLogger", () => {
 			responseBody: { user: { id: 7 }, token: "[REDACTED]" },
 		});
 		expect(entry.line.requestId).toEqual(expect.any(String));
+		// The same id is exposed on the response so a client can quote it.
+		expect(res.headers["x-request-id"]).toBe(entry.line.requestId);
 		expect(entry.line.durationMs).toEqual(expect.any(Number));
 		expect(entry.timestamp).toMatch(/^\d{19}$/);
 
