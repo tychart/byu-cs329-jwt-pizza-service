@@ -98,12 +98,68 @@ authRouter.post(
 	}),
 );
 
+// ---------------------------------------------------------------------------
+// Login brute-force protection (Attack 4 hardening)
+//
+// In-memory failure counter keyed by email: after LOGIN_FAILURE_LIMIT failed
+// password checks within LOGIN_WINDOW_MS, the login endpoint returns 429
+// "locked out" instead of attempting login. A successful login deletes the
+// entry, and entries older than the window are dropped.
+// ---------------------------------------------------------------------------
+const LOGIN_FAILURE_LIMIT = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const loginFailures = new Map();
+
+function isLockedOut(email) {
+	const entry = loginFailures.get(email);
+	if (!entry) {
+		return false;
+	}
+	if (Date.now() - entry.windowStart > LOGIN_WINDOW_MS) {
+		// The window has passed: drop the stale streak.
+		loginFailures.delete(email);
+		return false;
+	}
+	return entry.count >= LOGIN_FAILURE_LIMIT;
+}
+
+function recordLoginFailure(email) {
+	const now = Date.now();
+	const entry = loginFailures.get(email);
+	if (!entry || now - entry.windowStart > LOGIN_WINDOW_MS) {
+		loginFailures.set(email, { count: 1, windowStart: now });
+		return;
+	}
+	entry.count += 1;
+}
+
 // login
 authRouter.put(
 	"/",
 	asyncHandler(async (req, res) => {
 		const { email, password } = req.body;
-		const user = await DB.getUser(email, password);
+		// (Attack 4) Required-fields check: reject bodies with no email or no
+		// password (absent/null) with 400 before DB.getUser runs. An empty
+		// password passes through to getUser, which rejects it with 401.
+		if (email == null || password == null) {
+			return res
+				.status(400)
+				.json({ message: "email and password are required" });
+		}
+		// Refuse locked-out emails before touching the DB at all.
+		if (isLockedOut(email)) {
+			return res.status(429).json({ message: "locked out" });
+		}
+		let user;
+		try {
+			user = await DB.getUser(email, password);
+		} catch (error) {
+			// Failed login attempt: count it against this email.
+			recordLoginFailure(email);
+			throw error;
+		}
+		// A successful login resets the failure counter.
+		loginFailures.delete(email);
 		const auth = await setAuth(user);
 		metrics.recordActiveUser(user);
 		res.json({ user: user, token: auth });

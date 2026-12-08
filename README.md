@@ -280,6 +280,16 @@ You can get the documentation for all endpoints by making the following request.
 curl localhost:3000/api/docs
 ```
 
+### Login protection
+
+Login (PUT `/api/auth`) requires `email` and `password` — a body missing either
+is rejected with 400 before the database is touched. `DB.getUser` also rejects
+missing/empty passwords with 401, so an empty password can never bypass the
+`bcrypt` check (Attack 4). Brute force is limited by an in-memory failure
+counter keyed by email in `src/routes/authRouter.js`: 5 failed password checks
+within 15 minutes lock the email out with 429 "locked out" until the window
+passes, and a successful login resets the counter.
+
 ## Development notes
 
 Nodemon is assumed to be installed globally so that you can have hot reloading when debugging.

@@ -129,10 +129,15 @@ class DB {
 				[email],
 			);
 			const user = userResult[0];
-			if (
-				!user ||
-				(password && !(await bcrypt.compare(password, user.password)))
-			) {
+			// (Attack 4) An empty password is falsy, so the old guard skipped
+			// bcrypt.compare and logged any user in. A missing/empty password
+			// is an auth failure: reject with 401 before any query runs.
+			if (!password) {
+				throw new StatusCodeError("unknown user", 401);
+			}
+			// Always run the compare: the falsy-password guard is gone, so an
+			// empty password can never skip it.
+			if (!user || !(await bcrypt.compare(password, user.password))) {
 				throw new StatusCodeError("unknown user", 404);
 			}
 
@@ -175,7 +180,27 @@ class DB {
 					throwIfDuplicateEmail,
 				);
 			}
-			return this.getUser(email, password);
+			// getUser re-authenticates with the new password; under the Attack 4
+			// fix an empty password is rejected, so only call it when a password
+			// was supplied. Otherwise fetch the updated row directly — the update
+			// itself is already authenticated upstream.
+			if (password) {
+				return this.getUser(email, password);
+			}
+			const userRow = await this.getRow(connection, "id", userId, "user");
+			if (!userRow) {
+				throw new StatusCodeError("unknown user", 404);
+			}
+			const roleResult = await this.query(
+				connection,
+				`SELECT * FROM userRole WHERE userId=?`,
+				[userId],
+			);
+			const roles = roleResult.map((r) => ({
+				objectId: r.objectId || undefined,
+				role: r.role,
+			}));
+			return { ...userRow, roles, password: undefined };
 		} finally {
 			connection.end();
 		}

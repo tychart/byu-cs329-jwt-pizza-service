@@ -81,3 +81,52 @@ test("logout", async () => {
 	expect(deleteRes.status).toBe(200);
 	expect(deleteRes.body).toMatchObject({ message: "logout successful" });
 });
+
+// ---------------------------------------------------------------------------
+// Attack 4 regressions: empty-password login bypass and brute force
+// ---------------------------------------------------------------------------
+
+test("login rejects an empty password", async () => {
+	// (Attack 4) An empty password must never log anyone in: 401, no token.
+	const res = await request(app)
+		.put("/api/auth")
+		.send({ email: testUser.email, password: "" });
+	expect(res.status).toBe(401);
+	expect(res.body).toMatchObject({ message: "unknown user" });
+	expect(res.body.token).toBeUndefined();
+});
+
+test("login rejects a missing password", async () => {
+	const res = await request(app)
+		.put("/api/auth")
+		.send({ email: testUser.email });
+	expect(res.status).toBe(400);
+	expect(res.body).toMatchObject({
+		message: "email and password are required",
+	});
+});
+
+test("login locks out repeated failed attempts", async () => {
+	// Register a throwaway user so the failure counter starts clean.
+	const throwaway = {
+		name: "lockout-" + Math.random().toString(36).substring(2, 12),
+		email: Math.random().toString(36).substring(2, 12) + "@test.com",
+		password: "a",
+	};
+	const registerRes = await request(app).post("/api/auth").send(throwaway);
+	expect(registerRes.status).toBe(200);
+
+	// Five wrong-password attempts fail (404), then the sixth is locked out.
+	for (let i = 0; i < 5; i++) {
+		const res = await request(app)
+			.put("/api/auth")
+			.send({ email: throwaway.email, password: "b" });
+		expect(res.status).toBe(404);
+		expect(res.body).toMatchObject({ message: "unknown user" });
+	}
+	const lockedRes = await request(app)
+		.put("/api/auth")
+		.send({ email: throwaway.email, password: "b" });
+	expect(lockedRes.status).toBe(429);
+	expect(lockedRes.body).toMatchObject({ message: "locked out" });
+});
