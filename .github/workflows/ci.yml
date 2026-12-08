@@ -59,6 +59,11 @@ jobs:
                 password: 'tempdbpassword',
                 database: 'pizza',
                 connectTimeout: 120000,
+                // MySQL 8's caching_sha2_password asks for the server's RSA key
+                // on first login; mysql2 3.26 refuses that over plaintext. The
+                // service container and this DB share the runner's loopback, so
+                // there is no network path to intercept it here.
+                allowPublicKeyRetrieval: true,
               },
               listPerPage: 10,
             },
@@ -145,6 +150,12 @@ jobs:
                   password: process.env.DB_PASSWORD,
                   database: "pizza",
                   connectTimeout: 120000,
+                  // mysql2 3.26 blocks the caching_sha2_password RSA exchange on
+                  // a plaintext link, and Aurora forces a full handshake after
+                  // scaling to 0. Without this the container cannot connect at
+                  // all. Switch to `ssl` with the RDS CA bundle (or a pinned
+                  // serverPublicKey) to make the channel trustworthy instead.
+                  allowPublicKeyRetrieval: true,
                 },
                 listPerPage: 10,
               },

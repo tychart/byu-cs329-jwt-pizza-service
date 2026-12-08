@@ -600,15 +600,26 @@ class DB {
 	}
 
 	async _getConnection(setUse = true) {
+		const { connection: dbConfig } = config.db;
 		const connection = await mysql.createConnection({
-			host: config.db.connection.host,
-			user: config.db.connection.user,
-			password: config.db.connection.password,
-			connectTimeout: config.db.connection.connectTimeout,
+			host: dbConfig.host,
+			user: dbConfig.user,
+			password: dbConfig.password,
+			connectTimeout: dbConfig.connectTimeout,
 			decimalNumbers: true,
+			// mysql2 3.26 added the RSA key exchange used by MySQL 8's
+			// caching_sha2_password plugin and refuses it over a plaintext link
+			// unless explicitly allowed: retrieving the key in the clear lets a
+			// network attacker substitute their own. Enable it only where the
+			// link is trusted (loopback / same host); prefer `ssl` or a pinned
+			// `serverPublicKey` anywhere else.
+			...(dbConfig.ssl ? { ssl: dbConfig.ssl } : {}),
+			...(dbConfig.allowPublicKeyRetrieval
+				? { allowPublicKeyRetrieval: true }
+				: {}),
 		});
 		if (setUse) {
-			await connection.query(`USE ${config.db.connection.database}`);
+			await connection.query(`USE ${dbConfig.database}`);
 		}
 		return connection;
 	}
