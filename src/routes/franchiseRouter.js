@@ -127,7 +127,9 @@ franchiseRouter.delete(
 		// Consistent with createStore/deleteStore: admins may delete any
 		// franchise; franchisees may only delete their own.
 		if (!req.user.isRole(Role.Admin)) {
-			const franchise = await DB.getFranchise({ id: Number(req.params.franchiseId) });
+			const franchise = await DB.getFranchise({
+				id: Number(req.params.franchiseId),
+			});
 			if (
 				!franchise ||
 				!franchise.admins.some((admin) => admin.id === req.user.id)

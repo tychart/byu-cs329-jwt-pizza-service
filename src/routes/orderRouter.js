@@ -5,6 +5,7 @@ const logger = require("../logger.js");
 const { Role, DB } = require("../database/database.js");
 const { authRouter } = require("./authRouter.js");
 const { asyncHandler, StatusCodeError } = require("../endpointHelper.js");
+const { validateOrderPayload, validateMenuItem } = require("../validate.js");
 
 const orderRouter = express.Router();
 
@@ -65,7 +66,7 @@ orderRouter.docs = [
 		path: "/api/order",
 		requiresAuth: true,
 		description: "Create a order for the authenticated user",
-		example: `curl -X POST localhost:3000/api/order -H 'Content-Type: application/json' -d '{"franchiseId": 1, "storeId":1, "items":[{ "menuId": 1, "description": "Veggie", "price": 0.05 }]}'  -H 'Authorization: Bearer tttttt'`,
+		example: `curl -X POST localhost:3000/api/order -H 'Content-Type: application/json' -d '{"franchiseId": 1, "storeId":1, "items":[{ "menuId": 1 }]}'  -H 'Authorization: Bearer tttttt'`,
 		response: {
 			order: {
 				franchiseId: 1,
@@ -96,6 +97,7 @@ orderRouter.put(
 		}
 
 		const addMenuItemReq = req.body;
+		validateMenuItem(addMenuItemReq);
 		await DB.addMenuItem(addMenuItemReq);
 		res.send(await DB.getMenu());
 	}),
@@ -139,6 +141,10 @@ orderRouter.post(
 	authRouter.authenticateToken,
 	asyncHandler(async (req, res) => {
 		const orderReq = req.body;
+		validateOrderPayload(orderReq);
+		// addDinerOrder sources price/description from the menu DB, so the
+		// returned order items (and the revenue total below) carry server-side
+		// prices, never the payload's.
 		const order = await DB.addDinerOrder(req.user, orderReq);
 		const pizzaCount = order.items.length;
 		const price = order.items.reduce(

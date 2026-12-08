@@ -305,21 +305,44 @@ class DB {
 	async addDinerOrder(user, order) {
 		const connection = await this.getConnection();
 		try {
+			// Price authority is the menu DB, never the client payload. Resolve
+			// every line to its menu row first so an unknown menuId fails the
+			// whole order before anything is written.
+			const items = [];
+			for (const item of order.items) {
+				const menuItem = await this.getRow(
+					connection,
+					"id",
+					item.menuId,
+					"menu",
+				);
+				if (!menuItem) {
+					throw new StatusCodeError("unknown menu item", 404);
+				}
+				items.push({
+					menuId: menuItem.id,
+					description: menuItem.description,
+					price: menuItem.price,
+				});
+			}
+
 			const orderResult = await this.query(
 				connection,
 				`INSERT INTO dinerOrder (dinerId, franchiseId, storeId, date) VALUES (?, ?, ?, now())`,
 				[user.id, order.franchiseId, order.storeId],
 			);
 			const orderId = orderResult.insertId;
-			for (const item of order.items) {
-				const menuId = await this.getID(connection, "id", item.menuId, "menu");
+			for (const item of items) {
 				await this.query(
 					connection,
 					`INSERT INTO orderItem (orderId, menuId, description, price) VALUES (?, ?, ?, ?)`,
-					[orderId, menuId, item.description, item.price],
+					[orderId, item.menuId, item.description, item.price],
 				);
 			}
-			return { ...order, id: orderId };
+
+			// Return the DB-sourced items so the response, the factory request
+			// body, and the revenue metrics all use server-side prices.
+			return { ...order, id: orderId, items };
 		} finally {
 			connection.end();
 		}
@@ -528,14 +551,19 @@ class DB {
 		});
 	}
 
-	async getID(connection, key, value, table) {
-		const sql = `SELECT id FROM ${table} WHERE ${key}=?`;
+	async getRow(connection, key, value, table) {
+		const sql = `SELECT * FROM ${table} WHERE ${key}=?`;
 		const rows = await logQuery(sql, [value], async () => {
 			const [result] = await connection.execute(sql, [value]);
 			return result;
 		});
-		if (rows.length > 0) {
-			return rows[0].id;
+		return rows[0];
+	}
+
+	async getID(connection, key, value, table) {
+		const row = await this.getRow(connection, key, value, table);
+		if (row) {
+			return row.id;
 		}
 		throw new Error("No ID found");
 	}
