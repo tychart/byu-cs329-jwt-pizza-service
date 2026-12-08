@@ -112,6 +112,14 @@ keep it that way:
 
 ## Step 4 — Preventive hardening for Attack 3 (supply chain, already patched)
 
+**Status: done.** Note the version differs from the text below: the dependency
+upgrade in Step 3 moved `jsonwebtoken` to 9.0.3, which requires `jws: ^4.0.1`,
+so the lockfile now resolves `jws` to **4.0.1** rather than 3.2.3. Per
+CVE-2025-65945 the vulnerable versions are `< 3.2.3` **and exactly `4.0.0`**, so
+the override pins `^4.0.1` (a literal `^3.2.3` override would have forced a
+downgrade outside `jsonwebtoken`'s range). CI runs
+`bun audit --audit-level=high`, and README.md documents the requirement.
+
 `bun.lock` resolves `jws` to **3.2.3** (the patched version of
 GHSA-869p-cjfg-cm3x), so the vulnerability is neutralized. Lock it in:
 

@@ -278,6 +278,19 @@ test account is selected by setting the `source` variable to
 `jwt-pizza-service-dev`. Use `./scripts/generatePizzaTraffic.sh <host>` to
 produce traffic while validating the panels.
 
+## Dependency security
+
+`package.json` pins `jws` to `^4.0.1` through `overrides`. CVE-2025-65945
+(GHSA-869p-cjfg-cm3x, high) is an improper HMAC signature verification in
+`jws`: versions below `3.2.3` and exactly `4.0.0` are affected, while `3.2.3`
+and `4.0.1` upward are patched. `jsonwebtoken` is the only consumer of `jws`,
+and the override stops a future resolution from reinstating a vulnerable build
+even if a dependency's own range would allow one.
+
+CI runs `bun audit --audit-level=high` before linting and fails the build on a
+high or critical advisory, so a vulnerable dependency cannot reach a deploy.
+Run the same check locally with `bun audit`.
+
 ## Error responses
 
 Every failure is shaped by `src/errorHandler.js`, which is the single place that
